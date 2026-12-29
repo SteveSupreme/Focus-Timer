@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Focus timer</title>
+<meta name="claude:search" content="A Pomodoro-style focus timer with a large circular countdown set in steps of 30 minutes, over a misty pine forest or green hills photo behind a frosted glass panel. It can play the viewer's own songs in a shuffled order with crossfades during focus blocks, beeps when five minutes are left and counts down the last five seconds with beeps and a bell. Also known as a focus clock, study timer or deep work timer.">
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0e2826">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="claude:search" content="A Pomodoro-style focus timer with a large circular countdown set in steps of 30 minutes, over a misty pine forest or green hills photo behind a frosted glass panel. It beeps when five minutes are left and a soft alarm builds over the last five seconds. Also known as a focus clock, study timer or deep work timer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -21,7 +21,7 @@
 --track:light-dark(rgba(255,255,255,.42),rgba(232,240,236,.14));--ring:light-dark(rgba(31,74,59,.72),rgba(232,240,236,.78));--warn:#d9774f;
 --btn:light-dark(rgba(31,74,59,.62),rgba(232,240,236,.72));--btnink:light-dark(#f6faf7,#0c1a1b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%}
 body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;margin:0;background:var(--sky2);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-feature-settings:'cv11','ss01';overflow:hidden;-webkit-tap-highlight-color:transparent}
 #bg,#photo,#veil{position:fixed;inset:0;width:100%;height:100%;height:100lvh}
@@ -35,6 +35,10 @@ main{position:relative;height:100%;height:100dvh;overflow-y:auto;padding:0 max(1
 .screen{min-height:100%;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 0 16px}
 #opts{margin:0 auto max(24px,env(safe-area-inset-bottom))}
 #opts h2{margin:0 0 10px;font-weight:500;font-size:16px;text-align:center;color:var(--soft)}
+#opts h3{margin:16px 0 8px;font-weight:500;font-size:15px;text-align:center;color:var(--soft)}
+.mrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:6px}
+.mrow label{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--edge);border-radius:999px;padding:0 14px;min-height:40px;font-size:14px;cursor:pointer}
+.mrow .chip{min-height:40px;font-size:14px}
 .hint{margin:0;text-align:center;font-size:13px;color:var(--soft)}
 
 .panel{width:100%;max-width:440px;background:var(--glass);border:1px solid var(--edge);border-radius:32px;padding:22px 20px 20px;
@@ -122,6 +126,9 @@ body.running .step button,body.paused .step button{visibility:hidden}
 </div>
 <section class="panel" id="opts" aria-label="More options">
 <h2>More options</h2>
+<h3>Music</h3>
+<div class="mrow"><button class="chip" id="mon" aria-pressed="true">Music on</button></div>
+<h3>Background</h3>
 <div class="row" id="bgs" role="group" aria-label="Background"></div>
 <div class="foot">
 <button id="test">Quick test</button>
@@ -136,7 +143,7 @@ body.running .step button,body.paused .step button{visibility:hidden}
 const $=id=>document.getElementById(id);
 const STEP=1800, MAX=8*STEP, FADE=12;
 const C=2*Math.PI*90;
-let S={dur:STEP,left:STEP,endAt:0,status:'idle',bg:'pines'};
+let S={dur:STEP,left:STEP,endAt:0,status:'idle',bg:'pines',musicOn:true};
 const BGS=[['pines','Misty pines'],['hills','Green hills'],['drawn','Drawn forest']];
 let own='';
 
@@ -164,9 +171,16 @@ function segs(){if(S.dur<STEP)return[{k:'f',len:30},{k:'b',len:15},{k:'f',len:30
 function total(){return segs().reduce((t,x)=>t+x.len,0)}
 function where(l){const a=segs(),T=total();let e=T-l,f=0;for(let i=0;i<a.length;i++){if(a[i].k==='f')f++;if(e<a[i].len||i===a.length-1){const r=Math.max(0,a[i].len-e);return{k:a[i].k,len:a[i].len,rem:r,n:f,of:a.filter(x=>x.k==='f').length}}e-=a[i].len}}
 function warnAt(){return S.dur>600?300:15}
+function bellPart(t,f,pk,rate){const o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(pk,t+.01);g.gain.setTargetAtTime(0,t+.01,1/rate);o.connect(g).connect(fx);o.start(t);o.stop(t+3.3);pend.push(o,g)}
+function bell(t){const f=784,pk=.42;bellPart(t,f,pk,.9);bellPart(t,f*2,pk*.35,1.6);bellPart(t,f*2.76,pk*.15,2.4);bellPart(t,f*5.4,pk*.04,4);bellPart(t,f*.5,pk*.25,.7)}
+let endBuf=null,endLoading=false;
+function loadEnd(){if(endBuf||endLoading||!ctx)return;endLoading=true;fetch('end-sound.mp3?v=5',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>new Promise((ok,no)=>ctx.decodeAudioData(b,ok,no))).then(b=>{endBuf=b;if(S.status==='run')schedule()}).catch(()=>{endLoading=false})}
+const DING_AT=3.7;
+function endClip(end,now){const t=end-DING_AT,D=endBuf.duration;if(t+D<=now)return;const st=Math.max(t,now+.02),src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=endBuf;g.gain.setValueAtTime(0,st);g.gain.linearRampToValueAtTime(1,Math.max(st+.05,t+1));src.connect(g).connect(ctx.destination);src.start(st,Math.max(0,now-t));pend.push(src,g)}
+function countdown(t0,now){for(let k=0;k<5;k++){const t=t0+k;if(t>now)tone(t,880,.2,.4)}const b=t0+5;if(b>now)bell(b)}
 function chime(t){[659.25,783.99,987.77].forEach((f,i)=>{tone(t+i*.3,f,1.8,.22);tone(t+i*.3,f*2.01,1,.05)})}
-function schedule(){if(!ctx)return;clearPend();const now=ctx.currentTime,rem=Math.max(0,(S.endAt-Date.now())/1000),T=total(),w=now+rem-warnAt();if(w>now+.2&&!S.warned)beep(w);
-let at=now+rem-T;segs().forEach((x,i,a)=>{at+=x.len;if(at<=now+.05)return;const last=i===a.length-1;if(x.k==='f'){if(at-5>now-.2||last)glow(Math.max(now+.05,at-5))}else chime(at)})}
+function schedule(){if(!ctx)return;loadEnd();clearPend();const now=ctx.currentTime,rem=Math.max(0,(S.endAt-Date.now())/1000),T=total(),w=now+rem-warnAt();if(w>now+.2&&!S.warned)beep(w);
+let at=now+rem-T;segs().forEach((x,i,a)=>{at+=x.len;if(at<=now+.05)return;const last=i===a.length-1;if(x.k==='f'&&endBuf)endClip(at,now);else if(last||x.k==='b')countdown(at-5,now);else if(at-5>now-.2)glow(Math.max(now+.05,at-5))})}
 function silence(){clearPend()}
 
 /* ---------- wake lock ---------- */
@@ -190,11 +204,11 @@ $('len').textContent=lenTxt(S.dur);$('less').disabled=S.dur<=STEP;$('more').disa
 document.title=S.status==='run'||S.status==='pause'?`${fmt(l)} · Focus timer`:'Focus timer';
 
 [...$('bgs').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===S.bg))}
-function tick(){if(S.status!=='run')return;const l=left();if(!S.warned&&l<=warnAt()){S.warned=true;save()}if(l<=0){S.status='done';S.left=0;wake(false);save()}paint()}
+function tick(){if(S.status!=='run')return;const l=left();if(!S.warned&&l<=warnAt()){S.warned=true;save()}if(l<=0){S.status='done';S.left=0;wake(false);save()}paint();musicSync()}
 function start(){setTimeout(wakeUi,0);ac();if(S.status==='done'||S.status==='idle'){S.left=total();S.warned=false}
-S.endAt=Date.now()+S.left*1000;S.status='run';schedule();wake(true);save();paint();$('note').textContent=ctx?'':'Alert sounds are not available in this browser.'}
-function pause(){document.body.classList.remove('calm');S.left=left();S.status='pause';silence();wake(false);save();paint()}
-function reset(){document.body.classList.remove('calm');S.status='idle';S.left=total();S.warned=false;silence();wake(false);save();paint()}
+S.endAt=Date.now()+S.left*1000;S.status='run';schedule();wake(true);save();paint();musicSync();$('note').textContent=ctx?'':'Alert sounds are not available in this browser.'}
+function pause(){mFade(false,.5);document.body.classList.remove('calm');S.left=left();S.status='pause';silence();wake(false);save();paint()}
+function reset(){mFade(false,.5);mOrder=[];mCur=null;document.body.classList.remove('calm');S.status='idle';S.left=total();S.warned=false;silence();wake(false);save();paint()}
 $('go').onclick=()=>S.status==='run'?pause():start();
 $('reset').onclick=reset;
 $('less').onclick=()=>{S.dur=S.dur<STEP?STEP:Math.max(STEP,S.dur-STEP);reset()};
@@ -207,6 +221,31 @@ for(const ev of['pointerdown','keydown'])addEventListener(ev,wakeUi,true);
 const arcEl=$('arc');(function frame(){if(S.status==='run')arcEl.style.strokeDashoffset=arcOff(left());requestAnimationFrame(frame)})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){tick();if(S.status==='run'){wake(true);if(ctx){ac();schedule()}}}});
 
+/* ---------- music player ---------- */
+const XF=6;let tracks=[],mOrder=[],mLast=null,mCur=null,mBus=null,mOn=false,pl=[];
+function mdb(){return new Promise((ok,no)=>{try{const r=indexedDB.open('ft-music',1);r.onupgradeneeded=()=>r.result.createObjectStore('tracks',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}})}
+async function mAll(){const d=await mdb();return new Promise((ok,no)=>{const q=d.transaction('tracks').objectStore('tracks').getAll();q.onsuccess=()=>ok(q.result||[]);q.onerror=()=>no(q.error)})}
+async function mPut(t){const d=await mdb();return new Promise((ok,no)=>{const x=d.transaction('tracks','readwrite');x.objectStore('tracks').put(t);x.oncomplete=ok;x.onerror=()=>no(x.error)})}
+async function mDel(id){const d=await mdb();return new Promise((ok,no)=>{const x=d.transaction('tracks','readwrite');id==null?x.objectStore('tracks').clear():x.objectStore('tracks').delete(id);x.oncomplete=ok;x.onerror=()=>no(x.error)})}
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function nextTrack(){if(!tracks.length)return null;if(!mOrder.length){mOrder=shuffle(tracks.map(t=>t.id));if(mOrder.length>1&&mOrder[0]===mLast)mOrder.push(mOrder.shift())}const id=mOrder.shift();mLast=id;return tracks.find(t=>t.id===id)||nextTrack()}
+function mBusEnsure(){if(!ac())return false;if(!mBus){mBus=ctx.createGain();mBus.gain.value=0;mBus.connect(ctx.destination)}return true}
+function player(){const el=new Audio();el.preload='auto';const p={el,g:null,src:null,url:'',t:null,xf:false};try{p.src=ctx.createMediaElementSource(el);p.g=ctx.createGain();p.g.gain.value=0;p.src.connect(p.g).connect(mBus)}catch(e){}el.addEventListener('ended',()=>{if(mCur===p&&mOn)crossTo(.3)});return p}
+function load(p,t){if(p.url)URL.revokeObjectURL(p.url);p.url='';if(t.url){p.el.src=t.url}else{p.url=URL.createObjectURL(t.blob);p.el.src=p.url}p.t=t;p.xf=false}
+function ramp(g,v,secs){if(!g)return;const n=ctx.currentTime;g.gain.cancelScheduledValues(n);g.gain.setValueAtTime(g.gain.value,n);g.gain.linearRampToValueAtTime(v,n+secs)}
+function crossTo(secs){const t=nextTrack();if(!t)return;const old=mCur;let p=pl.find(x=>x!==old&&x.el.paused)||player();if(!pl.includes(p))pl.push(p);load(p,t);mCur=p;p.el.play().catch(()=>{});ramp(p.g,1,secs);if(old){ramp(old.g,0,secs);setTimeout(()=>{if(mCur!==old){old.el.pause()}},secs*1000+200)}showNp()}
+function mFade(on,secs){if(!tracks.length||!S.musicOn){on=false}if(on===mOn)return;if(!mBusEnsure())return;mOn=on;
+if(on){if(!mCur||!mCur.t)crossTo(1.5);else{mCur.el.play().catch(()=>{});ramp(mCur.g,1,.05)}ramp(mBus,.8,secs)}else{ramp(mBus,0,secs);const c=mCur;setTimeout(()=>{if(!mOn)pl.forEach(x=>x.el.pause())},secs*1000+150)}showNp()}
+function musicSync(){if(S.status!=='run'){if(mOn)mFade(false,S.status==='done'?3:.5);return}const w=where(left());const want=w.k==='f'&&w.rem>7;if(want!==mOn)mFade(want,want?2:4);
+if(mOn&&mCur&&!mCur.xf){const d=mCur.el.duration,c=mCur.el.currentTime;if(d&&isFinite(d)){const x=Math.min(XF,d/3);if(d-c<=x){mCur.xf=true;crossTo(x)}}}}
+function showNp(){}
+function renderTracks(){const m=$('mon');m.hidden=!tracks.length;m.setAttribute('aria-pressed',S.musicOn);m.textContent=S.musicOn?'Music on':'Music off'}
+function removeTrack(id){tracks=tracks.filter(t=>t.id!==id);mOrder=mOrder.filter(x=>x!==id);if(mCur&&mCur.t&&mCur.t.id===id){const was=mOn;mFade(false,.3);mCur=null;if(was&&tracks.length)setTimeout(()=>musicSync(),400)}renderTracks();mDel(id).catch(()=>{})}
+function durOf(blob){return new Promise(ok=>{const a=new Audio(),u=URL.createObjectURL(blob);a.preload='metadata';a.onloadedmetadata=()=>{const d=a.duration;URL.revokeObjectURL(u);ok(isFinite(d)?d:0)};a.onerror=()=>{URL.revokeObjectURL(u);ok(0)};a.src=u})}
+$('mon').onclick=()=>{S.musicOn=!S.musicOn;save();renderTracks();if(!S.musicOn)mFade(false,1);else{ac();musicSync()}};
+const builtIn=fetch('songs/songs.json').then(r=>r.ok?r.json():[]).then(a=>a.map((x,i)=>({id:'b'+i,name:String(x.name),url:String(x.file),dur:+x.dur||0,built:true}))).catch(()=>[]);
+Promise.all([builtIn,mAll().catch(()=>[])]).then(([b,u])=>{tracks=b.concat(u);renderTracks()});
+
 /* ---------- own photo ---------- */
 function applyBg(){if(S.bg==='own'&&!own)S.bg='pines';const cl=document.body.classList;['pines','hills','own'].forEach(k=>cl.toggle('bg-'+k,S.bg===k));cl.toggle('hasphoto',S.bg!=='drawn');
 $('photo').style.backgroundImage=S.bg==='own'?`url("${own}")`:'';$('bgs').innerHTML=BGS.concat(own?[['own','My photo']]:[]).map(([k,n])=>`<button class="chip" data-k="${k}" aria-pressed="${k===S.bg}">${n}</button>`).join('')}
@@ -215,7 +254,7 @@ $('pick').onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Imag
 
 /* ---------- boot ---------- */
 function boot(d){let saved=null;try{saved=JSON.parse(localStorage.getItem('ft-state')||'null')}catch(e){}
-const src=d&&d.status?d:saved;if(src){const{dur,left,endAt,status,bg,warned}=src;S=Object.assign(S,{dur,left,endAt,status,bg,warned})}
+const src=d&&d.status?d:saved;if(src){const{dur,left,endAt,status,bg,warned,musicOn}=src;S=Object.assign(S,{dur,left,endAt,status,bg,warned,musicOn:musicOn!==false})}
 if(S.status==='run'&&left()<=0){S.status='done';S.left=0}
 if(S.status==='run'){$('note').textContent='Timer still running. Tap Pause, then Resume, to bring back the alert sounds.'}
 try{own=localStorage.getItem('ft-photo')||''}catch(e){}if(!S.bg)S.bg='pines';applyBg();paint()}
